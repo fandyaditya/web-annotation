@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Annotate</title>
+    <script type="module" src="/src/popup/popup.ts"></script>
+  </head>
+  <body>
+    <main class="popup-shell">
+      <section class="brand-block">
+        <span class="eyebrow">Web Annotation</span>
+        <h1>Mark a div, add context, copy the image.</h1>
+        <p id="statusText">Ready to start an annotation session.</p>
+      </section>
+
+      <section class="actions" aria-label="Annotation controls">
+        <button id="startButton" type="button">Start annotation</button>
+        <button id="stopButton" type="button" class="secondary">Stop</button>
+      </section>
+
+      <p class="hint">Hover divs, click one, write a note, then press Done. The zoomed image is copied to your clipboard.</p>
+    </main>
+  </body>
+</html>
