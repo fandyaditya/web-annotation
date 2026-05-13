@@ -25,3 +25,4 @@ npm test
 - Add comments from a compact in-page bubble.
 - Keep multiple numbered annotations visible during the session.
 - Capture each annotation's visible viewport, render up to 9 zoom frames in a 3x3 grid with a right-side comment rail, and copy the generated PNG to the clipboard.
+# web-annotation
