@@ -2,6 +2,8 @@
 
 Chrome MV3 extension for annotating visible `div` elements and copying a zoomed annotated screenshot to the clipboard.
 
+https://github.com/user-attachments/assets/555f144e-fe2f-4f21-a269-9fcca09d0788
+
 ## Run
 
 ```bash
