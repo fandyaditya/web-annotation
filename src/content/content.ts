@@ -26,6 +26,11 @@ class AnnotationController {
   private bubble: HTMLFormElement | null = null;
   private toast = document.createElement("div");
   private annotations: AnnotationPayload[] = [];
+  private panel = document.createElement("div");
+  private panelCount = document.createElement("span");
+  private panelCopyImageBtn = document.createElement("button");
+  private panelCopyBothBtn = document.createElement("button");
+  private panelCopyPromptBtn = document.createElement("button");
 
   constructor() {
     this.root.setAttribute(UI_ATTRIBUTE, "root");
@@ -35,8 +40,30 @@ class AnnotationController {
     this.clickMarker.className = "web-annotation-click-marker";
     this.tooltip.className = "web-annotation-tooltip";
     this.toast.className = "web-annotation-toast";
+
+    this.panel.className = "web-annotation-panel";
+    this.panel.setAttribute(UI_ATTRIBUTE, "panel");
+    this.panelCount.className = "web-annotation-panel-count";
+    this.panelCopyImageBtn.className = "web-annotation-panel-btn";
+    this.panelCopyImageBtn.type = "button";
+    this.panelCopyImageBtn.textContent = "Copy image";
+    this.panelCopyBothBtn.className = "web-annotation-panel-btn";
+    this.panelCopyBothBtn.type = "button";
+    this.panelCopyBothBtn.textContent = "Copy both";
+    this.panelCopyPromptBtn.className = "web-annotation-panel-btn";
+    this.panelCopyPromptBtn.type = "button";
+    this.panelCopyPromptBtn.textContent = "Copy prompt";
+    this.panel.append(this.panelCount, this.panelCopyImageBtn, this.panelCopyBothBtn, this.panelCopyPromptBtn);
+    this.panel.addEventListener("click", (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLButtonElement) || target.disabled) return;
+      if (target === this.panelCopyImageBtn) void this.handlePanelCopyImage();
+      if (target === this.panelCopyBothBtn) void this.handlePanelCopyBoth();
+      if (target === this.panelCopyPromptBtn) void this.handlePanelCopyPrompt();
+    });
+
     this.style.textContent = this.getCss();
-    this.root.append(this.highlight, this.completedMarkerLayer, this.clickMarker, this.tooltip, this.toast);
+    this.root.append(this.highlight, this.completedMarkerLayer, this.clickMarker, this.tooltip, this.toast, this.panel);
 
     chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
       if (message.type === "START_ANNOTATION") {
@@ -64,6 +91,7 @@ class AnnotationController {
     this.active = true;
     this.annotations = [];
     this.clearCompletedMarkers();
+    this.updatePanel();
     this.ensureMounted();
     document.documentElement.classList.add(ACTIVE_CLASS);
     window.addEventListener("pointermove", this.handlePointerMove, true);
@@ -269,6 +297,7 @@ class AnnotationController {
       const blob = await renderAnnotationImage(screenshot, nextAnnotations);
       await copyBlobToClipboard(blob);
       this.annotations = nextAnnotations;
+      this.updatePanel();
       this.setUiVisible(true);
       this.removeBubble();
       this.hideHoverUi();
@@ -278,6 +307,61 @@ class AnnotationController {
       this.setUiVisible(true);
       const message = error instanceof Error ? error.message : "Failed to copy annotation.";
       this.showToast(message);
+    }
+  }
+
+  private updatePanel(): void {
+    const count = this.annotations.length;
+    this.panelCount.textContent = `${count}/${MAX_ANNOTATIONS}`;
+    const hasAnnotations = count > 0;
+    this.panelCopyImageBtn.disabled = !hasAnnotations;
+    this.panelCopyBothBtn.disabled = !hasAnnotations;
+    this.panelCopyPromptBtn.disabled = !hasAnnotations;
+  }
+
+  private async handlePanelCopyImage(): Promise<void> {
+    await this.flashingCopy(this.panelCopyImageBtn, async () => {
+      const fallbackUrl = this.annotations.find((a) => a.screenshotDataUrl)?.screenshotDataUrl ?? "";
+      const blob = await renderAnnotationImage(fallbackUrl, this.annotations);
+      await copyBlobToClipboard(blob);
+    });
+  }
+
+  private async handlePanelCopyBoth(): Promise<void> {
+    await this.flashingCopy(this.panelCopyBothBtn, async () => {
+      const fallbackUrl = this.annotations.find((a) => a.screenshotDataUrl)?.screenshotDataUrl ?? "";
+      const blob = await renderAnnotationImage(fallbackUrl, this.annotations, { showCommentRail: false });
+      const promptText = buildAnnotationPrompt(this.annotations);
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "image/png": blob,
+          "text/plain": new Blob([promptText], { type: "text/plain" }),
+        }),
+      ]);
+    });
+  }
+
+  private async handlePanelCopyPrompt(): Promise<void> {
+    await this.flashingCopy(this.panelCopyPromptBtn, async () => {
+      await navigator.clipboard.writeText(buildAnnotationPrompt(this.annotations));
+    });
+  }
+
+  private async flashingCopy(button: HTMLButtonElement, action: () => Promise<void>): Promise<void> {
+    const original = button.textContent;
+    button.textContent = "Copying…";
+    button.disabled = true;
+    try {
+      await action();
+      button.textContent = "Copied!";
+      window.setTimeout(() => {
+        button.textContent = original;
+        button.disabled = false;
+      }, 1500);
+    } catch (error) {
+      button.textContent = original;
+      button.disabled = false;
+      this.showToast(error instanceof Error ? error.message : "Failed to copy.");
     }
   }
 
@@ -571,6 +655,53 @@ class AnnotationController {
         opacity: 1;
         transform: translateY(0);
       }
+
+      .web-annotation-panel {
+        position: fixed;
+        bottom: 20px;
+        left: 20px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.92);
+        backdrop-filter: blur(12px);
+        box-shadow: 0 8px 32px rgba(15, 23, 42, 0.28);
+        padding: 5px 6px 5px 14px;
+        pointer-events: auto;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      .web-annotation-panel-count {
+        color: rgba(255, 255, 255, 0.55);
+        font-size: 12px;
+        font-weight: 600;
+        min-width: 4ch;
+        white-space: nowrap;
+      }
+
+      .web-annotation-panel-btn {
+        min-height: 30px;
+        border: 0;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+        cursor: pointer;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        padding: 0 12px;
+        transition: background 140ms ease;
+      }
+
+      .web-annotation-panel-btn:not(:disabled):hover {
+        background: rgba(255, 255, 255, 0.26);
+      }
+
+      .web-annotation-panel-btn:disabled {
+        cursor: default;
+        opacity: 0.3;
+      }
     `;
   }
 }
@@ -611,6 +742,22 @@ function truncateText(value: string, maxLength: number): string {
   }
 
   return `${value.slice(0, Math.max(0, maxLength - 3))}...`;
+}
+
+function buildAnnotationPrompt(annotations: AnnotationPayload[]): string {
+  const lines: string[] = [
+    `I annotated this screenshot with ${annotations.length} note${annotations.length === 1 ? "" : "s"}. Please review:\n`,
+  ];
+  for (const annotation of annotations) {
+    lines.push(`**${annotation.index} — "${annotation.comment}"**`);
+    lines.push(`   Element: ${annotation.hierarchy}`);
+    if (annotation.text && annotation.text !== "No visible text") {
+      lines.push(`   Text: "${annotation.text}"`);
+    }
+    lines.push(`   Color: ${annotation.colorHex}`);
+    lines.push("");
+  }
+  return lines.join("\n");
 }
 
 new AnnotationController();

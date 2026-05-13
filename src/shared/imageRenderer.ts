@@ -3,12 +3,14 @@ import type { AnnotationPayload, DOMRectLike, PointLike, ViewportInfo } from "./
 const OUTPUT_WIDTH = 1600;
 const IMAGE_WIDTH = 1120;
 const COMMENT_WIDTH = OUTPUT_WIDTH - IMAGE_WIDTH;
-const EXPORT_PIXEL_RATIO = 2;
+const EXPORT_PIXEL_RATIO = 1;
 const CROP_PADDING = 80;
 const COMMENT_PADDING = 32;
 const MIN_CANVAS_HEIGHT = 680;
 const FRAME_GAP = 18;
 const GRID_COLUMNS = 3;
+const VIEWPORT_THUMB_WIDTH = 360;
+const ZOOM_FRAME_WIDTH = IMAGE_WIDTH - VIEWPORT_THUMB_WIDTH - FRAME_GAP; // 742
 const HIGHLIGHT_COLOR = "rgba(59, 130, 246, 0.22)";
 const HIGHLIGHT_BORDER = "#3b82f6";
 const MARKER_COLOR = "#f97316";
@@ -82,26 +84,32 @@ export function calculateSessionLayout(
 export async function renderAnnotationImage(
   screenshotDataUrl: string,
   annotationInput: AnnotationPayload | AnnotationPayload[],
+  options: { showCommentRail?: boolean } = {},
 ): Promise<Blob> {
+  const { showCommentRail = true } = options;
   const annotations = Array.isArray(annotationInput) ? annotationInput : [annotationInput];
 
   if (annotations.length === 0) {
     throw new Error("No annotations to render");
   }
 
-  const frames = await Promise.all(
-    annotations.map(async (annotation) => ({
-      annotation,
-      image: await loadImage(annotation.screenshotDataUrl ?? screenshotDataUrl),
-      layout: calculateSessionLayout([annotation], annotation.viewport, getGridFrameWidth(annotations.length)),
-    })),
+  const images = await Promise.all(
+    annotations.map((annotation) => loadImage(annotation.screenshotDataUrl ?? screenshotDataUrl)),
   );
-  const framePositions = calculateFrameGridPositions(frames.map((frame) => frame.layout.imageHeight), annotations.length);
-  const imageHeight = calculateFrameGridHeight(frames.map((frame) => frame.layout.imageHeight), annotations.length);
-  const commentHeight = calculateCommentHeight(annotations);
-  const logicalHeight = Math.max(MIN_CANVAS_HEIGHT, imageHeight, commentHeight);
+
+  const rows = annotations.map((annotation, i) => {
+    const thumbHeight = Math.round(VIEWPORT_THUMB_WIDTH * (annotation.viewport.height / annotation.viewport.width));
+    const thumbScale = VIEWPORT_THUMB_WIDTH / annotation.viewport.width;
+    const zoomLayout = calculateSessionLayout([annotation], annotation.viewport, ZOOM_FRAME_WIDTH);
+    return { annotation, image: images[i], thumbHeight, thumbScale, zoomLayout, rowHeight: Math.max(thumbHeight, zoomLayout.imageHeight) };
+  });
+
+  const totalImageHeight = rows.reduce((h, row) => h + row.rowHeight, 0) + FRAME_GAP * Math.max(0, rows.length - 1);
+  const commentHeight = showCommentRail ? calculateCommentHeight(annotations) : 0;
+  const logicalHeight = Math.max(MIN_CANVAS_HEIGHT, totalImageHeight, commentHeight);
+  const canvasWidth = showCommentRail ? OUTPUT_WIDTH : IMAGE_WIDTH;
   const canvas = document.createElement("canvas");
-  canvas.width = OUTPUT_WIDTH * EXPORT_PIXEL_RATIO;
+  canvas.width = canvasWidth * EXPORT_PIXEL_RATIO;
   canvas.height = logicalHeight * EXPORT_PIXEL_RATIO;
 
   const ctx = canvas.getContext("2d");
@@ -114,33 +122,68 @@ export async function renderAnnotationImage(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.fillStyle = "#0b1220";
-  ctx.fillRect(0, 0, OUTPUT_WIDTH, logicalHeight);
+  ctx.fillRect(0, 0, canvasWidth, logicalHeight);
 
-  frames.forEach(({ annotation, image, layout }, index) => {
-    const frame = framePositions[index];
+  let rowY = 0;
+
+  for (const { annotation, image, thumbHeight, thumbScale, zoomLayout, rowHeight } of rows) {
     const dpr = annotation.viewport.devicePixelRatio || 1;
+
+    // Full viewport thumbnail
     ctx.drawImage(
       image,
-      layout.crop.x * dpr,
-      layout.crop.y * dpr,
-      layout.crop.width * dpr,
-      layout.crop.height * dpr,
-      frame.x,
-      frame.y,
-      layout.imageWidth,
-      layout.imageHeight,
+      0,
+      0,
+      annotation.viewport.width * dpr,
+      annotation.viewport.height * dpr,
+      0,
+      rowY,
+      VIEWPORT_THUMB_WIDTH,
+      thumbHeight,
     );
-
     ctx.save();
-    ctx.translate(frame.x, frame.y);
-    drawSelection(ctx, layout.annotationRects[0], layout.imageWidth, layout.imageHeight);
-    drawNumberMarker(ctx, layout.clickPoints[0], annotation.index, layout.imageWidth, layout.imageHeight);
+    ctx.translate(0, rowY);
+    drawSelection(
+      ctx,
+      {
+        x: annotation.rect.x * thumbScale,
+        y: annotation.rect.y * thumbScale,
+        width: Math.max(1, annotation.rect.width * thumbScale),
+        height: Math.max(1, annotation.rect.height * thumbScale),
+      },
+      VIEWPORT_THUMB_WIDTH,
+      thumbHeight,
+    );
+    drawNumberMarker(ctx, { x: annotation.clickPoint.x * thumbScale, y: annotation.clickPoint.y * thumbScale }, annotation.index, VIEWPORT_THUMB_WIDTH, thumbHeight, 14);
     ctx.restore();
+    drawFrameDivider(ctx, 0, rowY, VIEWPORT_THUMB_WIDTH, thumbHeight);
 
-    drawFrameDivider(ctx, frame.x, frame.y, layout.imageWidth, layout.imageHeight);
-  });
+    // Zoomed crop
+    const zoomX = VIEWPORT_THUMB_WIDTH + FRAME_GAP;
+    ctx.drawImage(
+      image,
+      zoomLayout.crop.x * dpr,
+      zoomLayout.crop.y * dpr,
+      zoomLayout.crop.width * dpr,
+      zoomLayout.crop.height * dpr,
+      zoomX,
+      rowY,
+      zoomLayout.imageWidth,
+      zoomLayout.imageHeight,
+    );
+    ctx.save();
+    ctx.translate(zoomX, rowY);
+    drawSelection(ctx, zoomLayout.annotationRects[0] ?? { x: 0, y: 0, width: 1, height: 1 }, zoomLayout.imageWidth, zoomLayout.imageHeight);
+    drawNumberMarker(ctx, zoomLayout.clickPoints[0] ?? { x: 0, y: 0 }, annotation.index, zoomLayout.imageWidth, zoomLayout.imageHeight);
+    ctx.restore();
+    drawFrameDivider(ctx, zoomX, rowY, zoomLayout.imageWidth, zoomLayout.imageHeight);
 
-  drawCommentRail(ctx, IMAGE_WIDTH, COMMENT_WIDTH, logicalHeight, annotations);
+    rowY += rowHeight + FRAME_GAP;
+  }
+
+  if (showCommentRail) {
+    drawCommentRail(ctx, IMAGE_WIDTH, COMMENT_WIDTH, logicalHeight, annotations);
+  }
 
   return canvasToBlob(canvas);
 }
@@ -327,8 +370,8 @@ function drawNumberMarker(
   index: number,
   imageWidth: number,
   imageHeight: number,
+  radius = 24,
 ): void {
-  const radius = 24;
   const x = clamp(point.x, radius + 6, imageWidth - radius - 6);
   const y = clamp(point.y, radius + 6, imageHeight - radius - 6);
 
@@ -338,13 +381,13 @@ function drawNumberMarker(
   ctx.clip();
   ctx.fillStyle = MARKER_COLOR;
   ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 5;
+  ctx.lineWidth = Math.round(radius * 0.2);
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = "#ffffff";
-  ctx.font = "900 24px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.font = `900 ${radius}px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(String(index), x, y + 1);

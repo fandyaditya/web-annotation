@@ -62,8 +62,6 @@ p {
 
 .actions {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 10px;
   align-self: end;
 }
 
@@ -91,16 +89,6 @@ p {
 
 .actions button:active {
   transform: translateY(0);
-}
-
-.actions .secondary {
-  background: #e2e8f0;
-  color: #0f172a;
-}
-
-.actions .secondary:hover {
-  background: #cbd5e1;
-  box-shadow: none;
 }
 
 .hint {
