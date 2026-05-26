@@ -4,3 +4,6 @@ dist/
 *.crx
 *.pem
 *.zip
+*.png
+result/
+screenshot/

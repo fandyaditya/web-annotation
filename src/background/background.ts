@@ -13,6 +13,8 @@ chrome.action.onClicked.addListener((tab) => {
 
   if (activeTabs.has(tab.id)) {
     void stopAnnotation(tab.id);
+  } else {
+    void startAnnotation(tab.id);
   }
 });
 
@@ -29,24 +31,6 @@ chrome.runtime.onMessage.addListener(
           const message = error instanceof Error ? error.message : "Failed to capture screenshot";
           sendResponse({ error: message });
         });
-
-      return true;
-    }
-
-    if (message.type === "START_CURRENT_TAB_ANNOTATION") {
-      getActiveTabId()
-        .then((tabId) => startAnnotation(tabId))
-        .then(() => sendResponse({ ok: true }))
-        .catch((error: unknown) => sendResponse({ error: getErrorMessage(error) }));
-
-      return true;
-    }
-
-    if (message.type === "STOP_CURRENT_TAB_ANNOTATION") {
-      getActiveTabId()
-        .then((tabId) => stopAnnotation(tabId))
-        .then(() => sendResponse({ ok: true }))
-        .catch((error: unknown) => sendResponse({ error: getErrorMessage(error) }));
 
       return true;
     }
@@ -78,17 +62,6 @@ async function stopAnnotation(tabId: number): Promise<void> {
 async function setActionState(tabId: number, active: boolean): Promise<void> {
   await chrome.action.setBadgeText({ tabId, text: active ? "ON" : "" });
   await chrome.action.setTitle({ tabId, title: active ? "Web Annotation: ON" : "Web Annotation" });
-  await chrome.action.setPopup({ tabId, popup: active ? "" : "popup.html" });
-}
-
-async function getActiveTabId(): Promise<number> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-
-  if (typeof tab?.id !== "number") {
-    throw new Error("No active tab found.");
-  }
-
-  return tab.id;
 }
 
 async function sendMessageWithInjection(tabId: number, message: ExtensionMessage): Promise<void> {

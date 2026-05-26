@@ -31,6 +31,7 @@ class AnnotationController {
   private panelCopyImageBtn = document.createElement("button");
   private panelCopyBothBtn = document.createElement("button");
   private panelCopyPromptBtn = document.createElement("button");
+  private statusIndicator = document.createElement("div");
 
   constructor() {
     this.root.setAttribute(UI_ATTRIBUTE, "root");
@@ -62,8 +63,12 @@ class AnnotationController {
       if (target === this.panelCopyPromptBtn) void this.handlePanelCopyPrompt();
     });
 
+    this.statusIndicator.className = "web-annotation-status";
+    this.statusIndicator.setAttribute(UI_ATTRIBUTE, "status");
+    this.statusIndicator.textContent = "Annotating — click a div · Esc to stop";
+
     this.style.textContent = this.getCss();
-    this.root.append(this.highlight, this.completedMarkerLayer, this.clickMarker, this.tooltip, this.toast, this.panel);
+    this.root.append(this.highlight, this.completedMarkerLayer, this.clickMarker, this.tooltip, this.toast, this.panel, this.statusIndicator);
 
     chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
       if (message.type === "START_ANNOTATION") {
@@ -322,7 +327,7 @@ class AnnotationController {
   private async handlePanelCopyImage(): Promise<void> {
     await this.flashingCopy(this.panelCopyImageBtn, async () => {
       const fallbackUrl = this.annotations.find((a) => a.screenshotDataUrl)?.screenshotDataUrl ?? "";
-      const blob = await renderAnnotationImage(fallbackUrl, this.annotations);
+      const blob = await renderAnnotationImage(fallbackUrl, this.annotations, { showCommentRail: false });
       await copyBlobToClipboard(blob);
     });
   }
@@ -330,14 +335,8 @@ class AnnotationController {
   private async handlePanelCopyBoth(): Promise<void> {
     await this.flashingCopy(this.panelCopyBothBtn, async () => {
       const fallbackUrl = this.annotations.find((a) => a.screenshotDataUrl)?.screenshotDataUrl ?? "";
-      const blob = await renderAnnotationImage(fallbackUrl, this.annotations, { showCommentRail: false });
-      const promptText = buildAnnotationPrompt(this.annotations);
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          "image/png": blob,
-          "text/plain": new Blob([promptText], { type: "text/plain" }),
-        }),
-      ]);
+      const blob = await renderAnnotationImage(fallbackUrl, this.annotations);
+      await copyBlobToClipboard(blob);
     });
   }
 
@@ -701,6 +700,30 @@ class AnnotationController {
       .web-annotation-panel-btn:disabled {
         cursor: default;
         opacity: 0.3;
+      }
+
+      .web-annotation-status {
+        position: fixed;
+        top: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        border-radius: 999px;
+        background: rgba(29, 78, 216, 0.92);
+        backdrop-filter: blur(12px);
+        box-shadow: 0 4px 20px rgba(15, 23, 42, 0.24);
+        color: #ffffff;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 12px;
+        font-weight: 700;
+        padding: 8px 16px;
+        pointer-events: none;
+        white-space: nowrap;
+        animation: web-annotation-status-in 300ms ease both;
+      }
+
+      @keyframes web-annotation-status-in {
+        from { opacity: 0; transform: translateX(-50%) translateY(-8px); }
+        to   { opacity: 1; transform: translateX(-50%) translateY(0); }
       }
     `;
   }

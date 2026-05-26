@@ -10,7 +10,6 @@
     "128": "icon128.png"
   },
   "action": {
-    "default_popup": "popup.html",
     "default_title": "Web Annotation",
     "default_icon": {
       "16": "icon16.png",
@@ -23,13 +22,5 @@
     "service_worker": "assets/background.js",
     "type": "module"
   },
-  "content_scripts": [
-    {
-      "matches": ["<all_urls>"],
-      "js": ["assets/content.js"],
-      "run_at": "document_idle"
-    }
-  ],
-  "permissions": ["activeTab", "tabs", "scripting", "clipboardWrite"],
-  "host_permissions": ["<all_urls>"]
+  "permissions": ["activeTab", "scripting", "clipboardWrite"]
 }
